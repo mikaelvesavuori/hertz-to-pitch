@@ -1,0 +1,1245 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<meta name="description" content="Hertz to Pitch — type a frequency, get the exact note and how far off it is. Live cents meter, piano, microphone tuner, tone playback.">
+<meta name="theme-color" content="#f6f4ef" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0f0e0c" media="(prefers-color-scheme: dark)">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Hertz to Pitch — know the note behind any frequency">
+<meta property="og:description" content="Type a frequency, get the exact note and how far off it is — to the cent. Live cents meter, piano, microphone tuner and tone playback.">
+<title>Hertz to Pitch — know the note behind any frequency</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect width='100' height='100' rx='22' fill='%23b34724'/><text x='50' y='70' font-size='54' text-anchor='middle' fill='%23f6f4ef' font-family='Georgia,serif'>♯</text></svg>">
+<script>
+  /* Pre-paint theme bootstrap — prevents flash of the wrong theme */
+  try {
+    const t = localStorage.getItem("p2h-theme");
+    if (t === "light" || t === "dark") document.documentElement.dataset.theme = t;
+  } catch {}
+</script>
+<style>
+/* ==========================================================================
+   Hertz to Pitch — design tokens
+   Layers: primitives (oklch) → semantic (light-dark()) → usage
+   ========================================================================== */
+
+@property --pos {
+  syntax: "<percentage>";
+  inherits: false;
+  initial-value: 50%;
+}
+
+:root {
+  /* Primitives — warm neutral scale + terracotta accent */
+  --gray-50:   oklch(0.969 0.004 90);
+  --gray-100:  oklch(0.934 0.005 90);
+  --gray-300:  oklch(0.874 0.008 88);
+  --gray-600:  oklch(0.573 0.012 80);
+  --gray-950:  oklch(0.203 0.010 75);
+
+  /* Semantic — single declaration, resolved per color-scheme */
+  --color-paper:     light-dark(var(--gray-50),  oklch(0.163 0.005 80));
+  --color-panel:     light-dark(var(--gray-100), oklch(0.190 0.005 75));
+  --color-ink:       light-dark(var(--gray-950), oklch(0.925 0.008 85));
+  --color-muted:     light-dark(var(--gray-600), oklch(0.630 0.010 80));
+  --color-hairline:  light-dark(var(--gray-300), oklch(0.245 0.006 75));
+  --color-accent:    light-dark(oklch(0.550 0.133 43), oklch(0.710 0.130 45));
+  --color-accent-soft: color-mix(in srgb, var(--color-accent) 16%, transparent);
+  --color-ok:        light-dark(oklch(0.520 0.110 155), oklch(0.750 0.140 155));
+  --color-on-accent: #fff;
+  --color-key-white: light-dark(oklch(0.995 0.002 95), oklch(0.930 0.006 85));
+  --color-key-black: light-dark(oklch(0.240 0.008 70), oklch(0.050 0.003 70));
+  --shadow-sm:       light-dark(0 1px 2px rgb(23 21 15 / .05), 0 1px 2px rgb(0 0 0 / .4));
+
+  /* Scale tokens */
+  --space-1: .25rem;
+  --space-2: .5rem;
+  --space-3: .75rem;
+  --space-4: 1rem;
+
+  --radius-sm: .4rem;
+  --radius-md: .6rem;
+  --radius-lg: .8rem;
+  --radius-full: 999px;
+
+  --text-xs: .62rem;
+  --text-sm: .78rem;
+  --text-md: .85rem;
+  --header-pad: clamp(1.25rem, 5vw, 2.5rem);
+
+  --font-ui: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
+  --font-mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, monospace;
+
+  --ease-out: cubic-bezier(.2, .8, .3, 1);
+  --dur-fast: .15s;
+  --dur-base: .25s;
+
+  color-scheme: light dark;
+}
+
+/* Manual theme overrides flip the resolved scheme (and thus light-dark()) */
+:root[data-theme="light"] { color-scheme: light; }
+:root[data-theme="dark"]  { color-scheme: dark; }
+
+/* ==========================================================================
+   Base
+   ========================================================================== */
+
+*, *::before, *::after { box-sizing: border-box; }
+html, body { height: 100%; }
+
+body {
+  margin: 0;
+  min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  background: var(--color-paper);
+  color: var(--color-ink);
+  font-family: var(--font-ui);
+  -webkit-font-smoothing: antialiased;
+  transition: background var(--dur-base) ease, color var(--dur-base) ease;
+}
+
+::selection { background: var(--color-accent); color: var(--color-paper); }
+:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 3px; border-radius: var(--radius-sm); }
+button, input { -webkit-tap-highlight-color: transparent; }
+button { font: inherit; color: inherit; cursor: pointer; }
+.mono { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+.sr-only { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+/* ==========================================================================
+   Header
+   ========================================================================== */
+
+header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: 1.1rem var(--header-pad);
+  border-block-end: 1px solid var(--color-hairline);
+}
+
+.wordmark {
+  font-size: var(--text-md);
+  font-weight: 600;
+  user-select: none;
+}
+
+.header-actions { display: flex; align-items: center; gap: var(--space-2); }
+
+.icon-btn {
+  display: inline-grid;
+  place-items: center;
+  inline-size: 2.1rem;
+  block-size: 2.1rem;
+  border: 1px solid var(--color-hairline);
+  border-radius: var(--radius-full);
+  background: transparent;
+  color: var(--color-muted);
+  transition: color var(--dur-base) var(--ease-out), border-color var(--dur-base) var(--ease-out);
+
+  &:hover { color: var(--color-ink); border-color: var(--color-muted); }
+}
+
+/* ==========================================================================
+   Layout
+   ========================================================================== */
+
+main {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: clamp(1.1rem, 3vh, 2rem);
+  inline-size: 100%;
+  max-inline-size: 46rem;
+  margin-inline: auto;
+  padding: clamp(1.5rem, 4vh, 3rem) var(--header-pad);
+  text-align: center;
+}
+
+/* ==========================================================================
+   Frequency input
+   ========================================================================== */
+
+.hz-field {
+  display: flex;
+  align-items: baseline;
+  justify-content: center;
+  gap: .6rem;
+
+  &.listening #hz { border-block-end-color: var(--color-accent); }
+}
+
+#hz {
+  border: 0;
+  border-block-end: 2px solid var(--color-hairline);
+  border-radius: 0;
+  background: transparent;
+  color: var(--color-ink);
+  font: inherit;
+  font-size: clamp(2.4rem, 9vw, 3.6rem);
+  font-weight: 200;
+  letter-spacing: -0.02em;
+  text-align: right;
+  padding: 0 0 .15em;
+  caret-color: var(--color-accent);
+  font-variant-numeric: tabular-nums;
+  transition: border-color var(--dur-base) ease;
+
+  &:focus { outline: none; border-block-end-color: var(--color-accent); }
+  &::placeholder { color: var(--color-hairline); }
+}
+
+.hz-unit {
+  font-size: 1.1rem;
+  color: var(--color-muted);
+  letter-spacing: .15em;
+  text-transform: uppercase;
+}
+
+.live-dot {
+  display: none;
+  inline-size: .55rem;
+  block-size: .55rem;
+  border-radius: var(--radius-full);
+  background: var(--color-accent);
+  align-self: center;
+  animation: pulse 1.1s ease-in-out infinite;
+
+  .hz-field.listening & { display: inline-block; }
+}
+
+@keyframes pulse {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50%      { opacity: .35; transform: scale(.7); }
+}
+
+/* ==========================================================================
+   Note hero
+   ========================================================================== */
+
+.note-hero {
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  user-select: none;
+  line-height: 1;
+
+  .glyph { font-size: clamp(5.5rem, 30vw, 10.5rem); font-weight: 180; letter-spacing: -0.04em; color: var(--color-ink); }
+  .acc   { font-size: clamp(2.2rem, 12vw, 4.2rem);   font-weight: 200; color: var(--color-accent); margin-block-start: .18em; }
+  .oct   { font-size: clamp(1.6rem, 8vw, 2.6rem);    font-weight: 300; color: var(--color-muted);  margin-block-start: .35em; margin-inline-start: .12em; }
+}
+
+.sub-line { font-size: var(--text-md); color: var(--color-muted); min-height: 1.4em; letter-spacing: .02em;
+  strong { color: var(--color-ink); font-weight: 600; }
+}
+
+/* ==========================================================================
+   Cents meter (marker animates via @property)
+   ========================================================================== */
+
+.meter {
+  display: flex;
+  align-items: center;
+  gap: .8rem;
+  inline-size: min(22rem, 78vw);
+}
+
+.meter-end { color: var(--color-muted); font-size: .8rem; inline-size: 1em; }
+
+.track {
+  position: relative;
+  flex: 1;
+  block-size: 1.5rem;
+
+  &::before {
+    content: "";
+    position: absolute;
+    inset-block: 50%;
+    inset-inline: 0;
+    block-size: 2px;
+    transform: translateY(-50%);
+    background: var(--color-hairline);
+    border-radius: 2px;
+  }
+}
+
+.tick {
+  position: absolute;
+  inset-block: 50%;
+  inline-size: 2px;
+  block-size: .55rem;
+  transform: translate(-50%, -50%);
+  background: var(--color-hairline);
+
+  &.center { block-size: 1rem; background: var(--color-muted); }
+}
+
+.marker {
+  position: absolute;
+  inset-block-start: 50%;
+  inset-inline-start: var(--pos);
+  inline-size: .72rem;
+  block-size: .72rem;
+  border-radius: var(--radius-full);
+  background: var(--color-accent);
+  border: 2px solid var(--color-paper);
+  box-shadow: var(--shadow-sm);
+  transform: translate(-50%, -50%);
+  transition: --pos .18s var(--ease-out), background .25s ease;
+
+  &.in-tune { background: var(--color-ok); }
+}
+
+.meter-scale {
+  display: flex;
+  justify-content: space-between;
+  inline-size: min(22rem, 78vw);
+  margin-block-start: -.35rem;
+  padding-inline: 1.6rem;
+  font-size: var(--text-xs);
+  color: var(--color-muted);
+  letter-spacing: .08em;
+}
+
+/* ==========================================================================
+   Details strip
+   ========================================================================== */
+
+.details {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  margin: 0;
+  border: 1px solid var(--color-hairline);
+  border-radius: var(--radius-lg);
+  background: var(--color-panel);
+  overflow: hidden;
+  box-shadow: var(--shadow-sm);
+
+  & > div {
+    padding: .7rem 1.4rem;
+    display: flex;
+    flex-direction: column;
+    gap: .15rem;
+
+    & + div { border-inline-start: 1px solid var(--color-hairline); }
+  }
+
+  dt { font-size: .58rem; letter-spacing: .18em; text-transform: uppercase; color: var(--color-muted); }
+  dd { margin: 0; font-size: .92rem; }
+}
+
+/* ==========================================================================
+   Piano keyboard
+   ========================================================================== */
+
+.keyboard-wrap { inline-size: 100%; max-inline-size: 40rem; }
+
+.keyboard {
+  position: relative;
+  block-size: 4.2rem;
+  border: 1px solid var(--color-hairline);
+  border-radius: var(--radius-md);
+  overflow: hidden;
+  box-shadow: var(--shadow-sm);
+  user-select: none;
+}
+
+.key-white, .key-black {
+  appearance: none;
+  padding: 0;
+  border: 0;
+  font: inherit;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: background var(--dur-fast) ease;
+
+  &:focus-visible { outline: 2px solid var(--color-accent); outline-offset: -2px; z-index: 3; }
+}
+
+.key-white {
+  position: absolute;
+  inset-block: 0;
+  background: var(--color-key-white);
+  border-inline-end: 1px solid var(--color-hairline);
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  padding-block-end: .22rem;
+  font-size: .5rem;
+  color: var(--color-muted);
+  letter-spacing: .04em;
+
+  &:hover { background: color-mix(in srgb, var(--color-key-white), var(--color-ink) 8%); }
+  &:active { background: var(--color-accent-soft); }
+  &.active { background: var(--color-accent-soft); box-shadow: inset 0 0 0 2px var(--color-accent); }
+}
+
+.key-black {
+  position: absolute;
+  inset-block-start: 0;
+  block-size: 58%;
+  background: var(--color-key-black);
+  border-radius: 0 0 3px 3px;
+
+  &:hover { background: color-mix(in srgb, var(--color-key-black), var(--color-on-accent) 14%); }
+  &:active { background: var(--color-accent); }
+  &.active { background: var(--color-accent); }
+}
+
+/* ==========================================================================
+   Buttons
+   ========================================================================== */
+
+.actions {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-3);
+  flex-wrap: wrap;
+}
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  gap: .4rem;
+  padding: .38rem .85rem;
+  border: 1px solid var(--color-hairline);
+  border-radius: var(--radius-full);
+  background: transparent;
+  color: var(--color-ink);
+  font-size: var(--text-sm);
+  letter-spacing: .04em;
+  transition: border-color var(--dur-base) var(--ease-out), color var(--dur-base) var(--ease-out),
+              background var(--dur-base) var(--ease-out), transform var(--dur-fast) var(--ease-out);
+
+  &:hover { border-color: var(--color-accent); color: var(--color-accent); }
+  &:active { transform: scale(.97); }
+  &:disabled { opacity: .4; cursor: not-allowed; }
+  &[aria-pressed="true"] { background: var(--color-accent); border-color: var(--color-accent); color: var(--color-on-accent); }
+}
+
+.btn--primary {
+  background: var(--color-ink);
+  color: var(--color-paper);
+  border-color: var(--color-ink);
+
+  &:hover { background: var(--color-accent); border-color: var(--color-accent); color: var(--color-on-accent); }
+}
+
+.btn--icon { padding: .38rem .5rem; }
+.btn--circle {
+  inline-size: 2.6rem;
+  block-size: 2.6rem;
+  min-inline-size: 0;
+  padding: 0;
+  justify-content: center;
+}
+
+/* ==========================================================================
+   Toast
+   ========================================================================== */
+
+.toast {
+  position: fixed;
+  inset-inline-start: 50%;
+  inset-block-end: clamp(1.25rem, 5vh, 2.25rem);
+  z-index: 10;
+  max-inline-size: min(90vw, 30rem);
+  padding: .55rem 1.15rem;
+  border: 0;
+  border-radius: var(--radius-full);
+  background: var(--color-ink);
+  color: var(--color-paper);
+  font-size: var(--text-sm);
+  letter-spacing: .02em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  box-shadow: var(--shadow-sm);
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transform: translate(-50%, .6rem);
+  transition: opacity .25s ease, transform .25s ease, visibility .25s ease;
+
+  &.show { opacity: 1; visibility: visible; pointer-events: auto; transform: translate(-50%, 0); }
+}
+
+/* ==========================================================================
+   Footer
+   ========================================================================== */
+
+footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4);
+  flex-wrap: wrap;
+  padding: .8rem var(--header-pad) max(.8rem, env(safe-area-inset-bottom));
+  border-block-start: 1px solid var(--color-hairline);
+  font-size: .68rem;
+  color: var(--color-muted);
+}
+
+.tagline { letter-spacing: .02em; }
+
+.controls { display: flex; align-items: center; gap: var(--space-4); flex-wrap: wrap; }
+
+.control {
+  display: inline-flex;
+  align-items: center;
+  gap: .4rem;
+
+  label { letter-spacing: .06em; }
+}
+
+.kbd-hint { letter-spacing: .06em;
+  kbd {
+    display: inline-block;
+    min-inline-size: 1.4em;
+    padding: .1em .35em;
+    border: 1px solid var(--color-hairline);
+    border-block-end-width: 2px;
+    border-radius: .3rem;
+    font-family: var(--font-mono);
+    font-size: .9em;
+    text-align: center;
+  }
+}
+
+.a4-input {
+  inline-size: 5.5ch;
+  border: 1px solid var(--color-hairline);
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--color-ink);
+  padding: .18rem .35rem;
+  font: inherit;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+
+  &.invalid { border-color: var(--color-accent); }
+}
+
+.seg {
+  display: inline-flex;
+  border: 1px solid var(--color-hairline);
+  border-radius: var(--radius-sm);
+  overflow: hidden;
+
+  button {
+    border: 0;
+    background: transparent;
+    padding: .2rem .55rem;
+    color: var(--color-muted);
+    font-size: .75rem;
+    transition: background var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
+
+    &[aria-pressed="true"] { background: var(--color-ink); color: var(--color-paper); }
+  }
+}
+
+/* ==========================================================================
+   Small screens
+   ========================================================================== */
+
+@media (max-width: 560px) {
+  .details {
+    grid-template-columns: 1fr 1fr;
+
+    & > div { padding: .6rem; }
+    & > div:last-child { grid-column: 1 / -1; border-inline-start: 0; border-block-start: 1px solid var(--color-hairline); }
+  }
+
+  .key-white span { display: none; }
+  .kbd-hint { display: none; }
+  .tagline { display: none; }
+
+  .keyboard-wrap { overflow-x: auto; scrollbar-width: thin; -webkit-overflow-scrolling: touch; }
+  .keyboard { inline-size: 45rem; block-size: 5.25rem; }
+}
+
+/* ==========================================================================
+   Reduced motion
+   ========================================================================== */
+
+@media (prefers-reduced-motion: reduce) {
+  * { transition: none !important; animation: none !important; }
+}
+</style>
+</head>
+<body>
+
+<header>
+  <div class="wordmark">Hertz to Pitch</div>
+  <div class="header-actions">
+    <button class="btn btn--icon" id="copyBtn" type="button" title="Copy note name (e.g. C#6)" aria-label="Copy note name (e.g. C#6)">
+      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg>
+    </button>
+    <button class="btn btn--icon" id="linkBtn" type="button" title="Copy a share link — frequency is encoded in the URL" aria-label="Copy a share link — frequency is encoded in the URL">
+      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9.5 14.5 14.5 9.5"/><path d="M11 6.5 13 4.5a4.24 4.24 0 0 1 6 6l-2 2"/><path d="M13 17.5 11 19.5a4.24 4.24 0 0 1-6-6l2-2"/></svg>
+    </button>
+    <button class="icon-btn" id="themeToggle" type="button" aria-label="Toggle color theme" title="Toggle theme">
+      <svg id="icoSun" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="4.2"/><path d="M12 2v2.5M12 19.5V22M2 12h2.5M19.5 12H22M4.2 4.2l1.8 1.8M18 18l1.8 1.8M4.2 19.8L6 18M18 6l1.8-1.8"/></svg>
+      <svg id="icoMoon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="display:none"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>
+    </button>
+  </div>
+</header>
+
+<main>
+  <div class="hz-field" id="hzField">
+    <label class="sr-only" for="hz">Frequency in hertz, capped at 24 kilohertz</label>
+    <input id="hz" class="mono" type="text" inputmode="decimal" size="5" value="1040" placeholder="440" autocomplete="off" spellcheck="false">
+    <span class="hz-unit">Hz</span>
+    <span class="live-dot" aria-hidden="true"></span>
+  </div>
+
+  <output class="note-hero" for="hz" aria-live="polite">
+    <span class="glyph" id="noteLetter">C</span><span class="acc" id="noteAcc"></span><span class="oct" id="noteOct">6</span>
+  </output>
+  <div class="sub-line" id="subLine">—</div>
+
+  <div class="meter" aria-hidden="true">
+    <span class="meter-end">♭</span>
+    <div class="track">
+      <div class="tick" style="left:25%"></div>
+      <div class="tick center" style="left:50%"></div>
+      <div class="tick" style="left:75%"></div>
+      <div class="marker" id="marker"></div>
+    </div>
+    <span class="meter-end">♯</span>
+  </div>
+  <div class="meter-scale mono" aria-hidden="true"><span>−50¢</span><span>0</span><span>+50¢</span></div>
+
+  <dl class="details">
+    <div><dt>MIDI</dt><dd class="mono" id="dMidi">—</dd></div>
+    <div><dt>ET frequency</dt><dd class="mono" id="dEt">—</dd></div>
+    <div><dt>Cents</dt><dd class="mono" id="dCents">—</dd></div>
+  </dl>
+
+  <div class="keyboard-wrap" role="group" aria-label="Piano keyboard — activate a key to play it">
+    <div class="keyboard" id="keyboard"></div>
+  </div>
+
+  <div class="actions">
+    <button class="btn btn--primary btn--circle" id="playBtn" type="button" aria-label="Play 1040 Hz" title="Play 1040 Hz">
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>
+    </button>
+    <button class="btn btn--circle" id="micBtn" type="button" aria-pressed="false" title="Listen via microphone" aria-label="Listen via microphone">
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="2" width="6" height="10.5" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0"/><path d="M12 18v2.5"/><path d="M9.5 21h5"/></svg>
+    </button>
+  </div>
+</main>
+
+<footer>
+  <span class="tagline">Know the note behind any frequency — to the cent.</span>
+  <div class="controls">
+    <span class="kbd-hint"><kbd>↑</kbd><kbd>↓</kbd> ±1¢ · <kbd>⇧</kbd><kbd>↑</kbd><kbd>↓</kbd> ±10¢</span>
+    <span class="control">
+      <label for="a4">A4 =</label>
+      <input class="a4-input mono" id="a4" type="text" inputmode="decimal" value="440" autocomplete="off" spellcheck="false">
+      <span>Hz</span>
+    </span>
+    <span class="control">
+      <label id="accLabel">Notation</label>
+      <span class="seg" role="group" aria-labelledby="accLabel">
+        <button type="button" id="segSharp" aria-pressed="true" title="Show sharps">♯</button>
+        <button type="button" id="segFlat" aria-pressed="false" title="Show flats">♭</button>
+      </span>
+    </span>
+  </div>
+</footer>
+
+<button class="toast" id="toast" type="button" role="status" aria-live="polite" aria-label="Dismiss notification" title="Dismiss"></button>
+
+<script type="module">
+/* ==========================================================================
+   Hertz to Pitch — app logic
+   12-TET, scientific pitch notation, MIDI-based.
+   Zero dependencies · single file · native ES module.
+   ========================================================================== */
+
+/* ---------- 0 · Constants & tiny utilities ---------- */
+const LETTERS_SHARP = ["C", "C♯", "D", "D♯", "E", "F", "F♯", "G", "G♯", "A", "A♯", "B"];
+const LETTERS_FLAT  = ["C", "D♭", "D", "E♭", "E", "F", "G♭", "G", "A♭", "A", "B♭", "B"];
+const BLACK_PCS = new Set([1, 3, 6, 8, 10]);
+
+const MAX_HZ = 24_000;
+const IN_TUNE_CENTS = 5;
+const NOTE_END = 2.0;
+const MAX_NOTES = 3;
+const MIN_MIC_HZ = 55, MAX_MIC_HZ = 1600;
+
+const KEYS = { theme: "p2h-theme", a4: "p2h-a4", notation: "p2h-notation" };
+
+const $ = (id) => document.getElementById(id);
+const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+const trimNum = (n) => (Number.isInteger(n) ? String(n) : n.toFixed(2).replace(/\.?0+$/, ""));
+const parseNumber = (raw) => parseFloat(String(raw).trim().replace(",", "."));
+
+const store = {
+  get(key) { try { return localStorage.getItem(key); } catch { return null; } },
+  set(key, value) { try { localStorage.setItem(key, value); } catch { /* private mode */ } },
+};
+
+const etFormat = new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 });
+
+/* ---------- 1 · Element refs ---------- */
+const hzInput = $("hz");
+const hzFieldEl = $("hzField");
+const a4Input = $("a4");
+const noteLetter = $("noteLetter"), noteAcc = $("noteAcc"), noteOct = $("noteOct");
+const subLine = $("subLine");
+const marker = $("marker");
+const dMidi = $("dMidi"), dEt = $("dEt"), dCents = $("dCents");
+const keyboard = $("keyboard");
+const playBtn = $("playBtn");
+const micBtn = $("micBtn");
+const copyBtn = $("copyBtn"), linkBtn = $("linkBtn");
+const toastEl = $("toast");
+const segSharp = $("segSharp"), segFlat = $("segFlat");
+const themeToggle = $("themeToggle");
+const icoSun = $("icoSun"), icoMoon = $("icoMoon");
+
+const state = { a4: 440, preferFlats: false, playing: false };
+let lastAnalysis = null;
+
+/* ---------- 2 · Music math ---------- */
+function analyze(freq, a4 = 440) {
+  const midiFloat = 69 + 12 * Math.log2(freq / a4);
+  const nearest = Math.round(midiFloat);
+  const cents = (midiFloat - nearest) * 100;
+  const name = (state.preferFlats ? LETTERS_FLAT : LETTERS_SHARP)[((nearest % 12) + 12) % 12];
+  const octave = Math.floor(nearest / 12) - 1;
+  const et = a4 * 2 ** ((nearest - 69) / 12);
+  return { midiFloat, nearest, cents, name, octave, et, letter: name[0], acc: name.slice(1) };
+}
+
+const formatCents = (cents, digits = 0) => {
+  const sign = cents > 0 ? "+" : cents < 0 ? "−" : "±";
+  return `${sign}${Math.abs(cents).toFixed(digits)}¢`;
+};
+
+/* ---------- 3 · Toast ---------- */
+let toastTimer = null;
+function showToast(message) {
+  toastEl.textContent = message;
+  toastEl.classList.add("show");
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(hideToast, 2400);
+}
+function hideToast() {
+  toastEl.classList.remove("show");
+  clearTimeout(toastTimer);
+}
+toastEl.addEventListener("click", hideToast);
+
+/* ---------- 4 · Shareable URL ----------
+   #hz=1040            minimal share link
+   #hz=1040&a4=442     includes custom reference pitch
+   #hz=1040&not=flat   includes flat notation            */
+function buildHash() {
+  const freq = parseNumber(hzInput.value);
+  if (!Number.isFinite(freq) || freq <= 0) return null;
+  const p = new URLSearchParams();
+  p.set("hz", trimNum(freq));
+  if (state.a4 !== 440) p.set("a4", String(state.a4));
+  if (state.preferFlats) p.set("not", "flat");
+  return `#${p.toString()}`;
+}
+
+function syncHash() {
+  const h = buildHash();
+  try {
+    if (h) { if (location.hash !== h) history.replaceState(null, "", h); }
+    else if (location.hash) history.replaceState(null, "", location.pathname + location.search);
+  } catch { /* file:// quirks — copy-link still works */ }
+}
+
+/* ---------- 5 · Render ---------- */
+function render(opts = {}) {
+  let raw = hzInput.value.trim().replace(",", ".");
+  let freq = parseNumber(raw);
+
+  if (Number.isFinite(freq) && freq > MAX_HZ) {
+    freq = MAX_HZ;
+    raw = String(MAX_HZ);
+    hzInput.value = raw;
+    showToast(`Capped at ${MAX_HZ / 1000} kHz`);
+  }
+
+  /* Fit the box to the text (monospace) */
+  hzInput.size = clamp(Math.max(raw.length + 1, 5), 5, 13);
+
+  const valid = Number.isFinite(freq) && freq > 0;
+  if (!opts.fromMic) syncHash();
+
+  if (!valid) {
+    lastAnalysis = null;
+    noteLetter.textContent = "—";
+    noteAcc.textContent = "";
+    noteOct.textContent = "";
+    subLine.textContent = "Enter a frequency above 0 Hz";
+    dMidi.textContent = "—";
+    dEt.textContent = "—";
+    dCents.textContent = "—";
+    marker.style.setProperty("--pos", "50%");
+    marker.classList.remove("in-tune");
+    highlightKey(null);
+    playBtn.disabled = true;
+    playBtn.title = "Play tone";
+    playBtn.setAttribute("aria-label", "Play tone");
+    stopPlayback(0.05);
+    return;
+  }
+
+  const a = analyze(freq, state.a4);
+  lastAnalysis = { freq, ...a };
+
+  noteLetter.textContent = a.letter;
+  noteAcc.textContent = a.acc;
+  noteOct.textContent = a.octave;
+
+  const absCents = Math.abs(a.cents);
+  const direction = a.cents > 0.5 ? "sharp of" : a.cents < -0.5 ? "flat of" : "on";
+  subLine.innerHTML = absCents < 0.5
+    ? `<strong>Dead on</strong> ${a.name}${a.octave}`
+    : `<strong>${absCents.toFixed(0)}¢ ${direction}</strong> ${a.name}${a.octave}`;
+
+  marker.style.setProperty("--pos", `${((clamp(a.cents, -50, 50) + 50) / 100) * 100}%`);
+  marker.classList.toggle("in-tune", absCents <= IN_TUNE_CENTS);
+
+  dMidi.textContent = String(a.nearest);
+  dEt.textContent = `${etFormat.format(a.et)} Hz`;
+  dCents.textContent = `${formatCents(a.cents, 1)} ${absCents <= IN_TUNE_CENTS ? "· in tune" : absCents < 25 ? "· close" : "· off"}`;
+
+  highlightKey(a.nearest);
+  playBtn.disabled = false;
+  playBtn.title = `Play ${trimNum(freq)} Hz`;
+  playBtn.setAttribute("aria-label", `Play ${trimNum(freq)} Hz`);
+}
+
+/* ---------- 6 · Piano keyboard (A0 → C8) ---------- */
+const A0 = 21, C8 = 108;
+const keyByMidi = new Map();
+
+{
+  const whiteCount = Array.from({ length: C8 - A0 + 1 }, (_, i) => A0 + i).filter((m) => !BLACK_PCS.has(m % 12)).length;
+  const whiteW = 100 / whiteCount;
+  const blackW = whiteW * 0.62;
+  let wi = 0;
+  const frag = document.createDocumentFragment();
+
+  for (let m = A0; m <= C8; m++) {
+    const pc = m % 12;
+    const octave = Math.floor(m / 12) - 1;
+    const keyName = `${LETTERS_SHARP[pc]}${octave}`;
+    const isBlack = BLACK_PCS.has(pc);
+
+    const el = document.createElement("button");
+    el.type = "button";
+    el.dataset.midi = m;
+    el.setAttribute("aria-label", `Play ${keyName}`);
+    el.title = keyName;
+    el.addEventListener("click", () => selectMidi(m));
+
+    if (isBlack) {
+      el.className = "key-black";
+      el.style.left = `calc(${wi * whiteW}% - ${blackW / 2}%)`;
+      el.style.width = `${blackW}%`;
+    } else {
+      el.className = "key-white";
+      el.style.left = `${wi * whiteW}%`;
+      el.style.width = `${whiteW}%`;
+      if (pc === 0) {
+        const label = document.createElement("span");
+        label.textContent = `C${octave}`;
+        el.appendChild(label);
+      }
+      wi++;
+    }
+    frag.appendChild(el);
+    keyByMidi.set(m, el);
+  }
+  keyboard.appendChild(frag);
+}
+
+let activeKey = null;
+function highlightKey(midi) {
+  if (activeKey) { activeKey.classList.remove("active"); activeKey = null; }
+  if (midi === null) return;
+  const el = keyByMidi.get(midi);
+  if (!el) return;
+  el.classList.add("active");
+  activeKey = el;
+  /* Keep the key in view when the strip scrolls (small screens) */
+  const wrap = keyboard.parentElement;
+  if (wrap.scrollWidth > wrap.clientWidth) {
+    const elRect = el.getBoundingClientRect();
+    const wrapRect = wrap.getBoundingClientRect();
+    wrap.scrollLeft += elRect.left - wrapRect.left - (wrap.clientWidth - elRect.width) / 2;
+  }
+}
+
+/* Key selection adopts the key's ET frequency — and takes over from the mic */
+function selectMidi(midi) {
+  const et = state.a4 * 2 ** ((midi - 69) / 12);
+  if (micOn) stopMic();
+  hzInput.value = trimNum(Math.round(et * 100) / 100);
+  render();
+  startPlayback();
+}
+
+/* ---------- 7 · Playback (Web Audio API) ----------
+   A single struck note: soft harmonic stack (1×, 2×, 3×) through a
+   gentle lowpass, exponential attack → decay to sustain → long fade.
+   Every click re-triggers; up to MAX_NOTES ring at once.             */
+let audioCtx = null;
+let activeNotes = [];
+let noteId = 0;
+
+function dropNote(note) {
+  const i = activeNotes.indexOf(note);
+  if (i !== -1) activeNotes.splice(i, 1);
+  if (activeNotes.length === 0) state.playing = false;
+}
+
+function retireNote(note, fade = 0.12) {
+  try {
+    const t = audioCtx.currentTime;
+    note.gain.gain.cancelScheduledValues(t);
+    note.gain.gain.setValueAtTime(Math.max(note.gain.gain.value, 0.0001), t);
+    note.gain.gain.exponentialRampToValueAtTime(0.0001, t + fade);
+    for (const o of note.oscs) { try { o.stop(t + fade + 0.02); } catch { /* already stopped */ } }
+  } catch { /* already stopped */ }
+  dropNote(note);
+}
+
+function stopPlayback(fade = 0.1) {
+  for (const note of [...activeNotes]) retireNote(note, fade);
+  state.playing = false;
+}
+
+function startPlayback() {
+  if (!lastAnalysis) return;
+  audioCtx ??= new (window.AudioContext || window.webkitAudioContext)();
+  if (audioCtx.state === "suspended") audioCtx.resume();
+
+  const freq = lastAnalysis.freq;
+  const t = audioCtx.currentTime;
+  const id = ++noteId;
+
+  while (activeNotes.length >= MAX_NOTES) retireNote(activeNotes[0], 0.15);
+
+  const gain = audioCtx.createGain();
+  gain.gain.setValueAtTime(0.0001, t);
+  gain.gain.exponentialRampToValueAtTime(0.22, t + 0.015); // soft strike
+  gain.gain.exponentialRampToValueAtTime(0.12, t + 0.4);   // decay to sustain
+  gain.gain.setValueAtTime(0.12, t + 1.0);                 // hold
+  gain.gain.exponentialRampToValueAtTime(0.0001, t + NOTE_END);
+
+  const filter = audioCtx.createBiquadFilter();
+  filter.type = "lowpass";
+  filter.frequency.setValueAtTime(clamp(freq * 6, 1200, 8000), t);
+  filter.Q.value = 0.4;
+
+  const note = { id, oscs: [], gain };
+  for (const [mult, level] of [[1, 1], [2, 0.26], [3, 0.07]]) {
+    const o = audioCtx.createOscillator();
+    o.type = "sine";
+    o.frequency.setValueAtTime(freq * mult, t);
+    const g = audioCtx.createGain();
+    g.gain.setValueAtTime(level, t);
+    o.connect(g).connect(filter);
+    o.start(t);
+    o.stop(t + NOTE_END + 0.1);
+    note.oscs.push(o);
+  }
+  filter.connect(gain).connect(audioCtx.destination);
+  note.oscs[0].addEventListener("ended", () => dropNote(note));
+
+  activeNotes.push(note);
+  state.playing = true;
+}
+
+playBtn.addEventListener("click", startPlayback);
+
+/* ---------- 8 · Input & keyboard nudge ---------- */
+hzInput.addEventListener("input", () => {
+  if (state.playing) stopPlayback();
+  render();
+});
+
+/* Musical nudge: ↑/↓ = 1 cent, Shift+↑/↓ = 10 cents */
+hzInput.addEventListener("keydown", (e) => {
+  if (e.key !== "ArrowUp" && e.key !== "ArrowDown") return;
+  if (micOn) return; // the microphone owns the value right now
+  const freq = parseNumber(hzInput.value);
+  if (!Number.isFinite(freq) || freq <= 0) return;
+  e.preventDefault();
+  const cents = (e.shiftKey ? 10 : 1) * (e.key === "ArrowUp" ? 1 : -1);
+  const next = Math.min(MAX_HZ, freq * 2 ** (cents / 1200));
+  hzInput.value = trimNum(Math.round(next * 1000) / 1000);
+  render();
+});
+
+/* ---------- 9 · A4 reference ---------- */
+function applyA4(v) {
+  const n = parseNumber(v);
+  if (Number.isFinite(n) && n >= 380 && n <= 480) {
+    state.a4 = n;
+    a4Input.classList.remove("invalid");
+    store.set(KEYS.a4, String(n));
+    return true;
+  }
+  a4Input.classList.add("invalid");
+  return false;
+}
+a4Input.addEventListener("input", () => { if (applyA4(a4Input.value)) render(); });
+a4Input.addEventListener("blur", () => { a4Input.value = String(state.a4); a4Input.classList.remove("invalid"); });
+
+/* ---------- 10 · Sharp / flat notation ---------- */
+function setNotation(preferFlats) {
+  state.preferFlats = preferFlats;
+  segSharp.setAttribute("aria-pressed", String(!preferFlats));
+  segFlat.setAttribute("aria-pressed", String(preferFlats));
+  store.set(KEYS.notation, preferFlats ? "flat" : "sharp");
+  render();
+}
+segSharp.addEventListener("click", () => setNotation(false));
+segFlat.addEventListener("click", () => setNotation(true));
+
+/* ---------- 11 · Clipboard (copy / link) ---------- */
+const noteNameAscii = () => `${lastAnalysis.name}${lastAnalysis.octave}`.replace("♯", "#").replace("♭", "b");
+
+copyBtn.addEventListener("click", async () => {
+  if (!lastAnalysis) return;
+  const ascii = noteNameAscii();
+  try {
+    await navigator.clipboard.writeText(ascii);
+    showToast(`Copied ${ascii}`);
+  } catch {
+    showToast(`Clipboard blocked — ${ascii}`);
+  }
+});
+
+linkBtn.addEventListener("click", async () => {
+  const h = buildHash();
+  const url = location.href.split("#")[0] + (h ?? "");
+  try {
+    await navigator.clipboard.writeText(url);
+    showToast("Link copied");
+  } catch {
+    showToast("Clipboard blocked");
+  }
+});
+
+/* ---------- 12 · Theme ---------- */
+const themeIsDark = () => {
+  const forced = document.documentElement.dataset.theme;
+  return forced ? forced === "dark" : window.matchMedia("(prefers-color-scheme: dark)").matches;
+};
+
+function syncThemeIcon() {
+  const dark = themeIsDark();
+  icoSun.style.display = dark ? "none" : "block";
+  icoMoon.style.display = dark ? "block" : "none";
+}
+
+themeToggle.addEventListener("click", () => {
+  const next = themeIsDark() ? "light" : "dark";
+  const apply = () => {
+    document.documentElement.dataset.theme = next;
+    store.set(KEYS.theme, next);
+    syncThemeIcon();
+  };
+  const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  if (document.startViewTransition && !reduceMotion) document.startViewTransition(apply);
+  else apply();
+});
+
+/* ---------- 13 · Microphone tuner ----------
+   YIN: cumulative mean normalized difference + parabolic interpolation.
+   Median-of-5 smoothing, ~10 Hz detection rate.                     */
+let micOn = false;
+let micStream = null, micAnalyser = null, micBuf = null;
+let micRaf = null, lastDetect = 0, pitchHistory = [];
+
+function detectPitch(buf, sampleRate) {
+  let sumSq = 0;
+  for (let i = 0; i < buf.length; i++) sumSq += buf[i] * buf[i];
+  const rms = Math.sqrt(sumSq / buf.length);
+  if (rms < 0.008) return null; // silence
+
+  const minLag = Math.max(2, Math.floor(sampleRate / MAX_MIC_HZ));
+  const maxLag = Math.min(Math.floor(sampleRate / MIN_MIC_HZ), buf.length - 2);
+
+  const d = new Float32Array(maxLag + 1);
+  for (let tau = 1; tau <= maxLag; tau++) {
+    let sum = 0;
+    for (let i = 0; i < buf.length - tau; i++) {
+      const diff = buf[i] - buf[i + tau];
+      sum += diff * diff;
+    }
+    d[tau] = sum;
+  }
+
+  const cmnd = new Float32Array(maxLag + 1);
+  cmnd[0] = 1;
+  let running = 0;
+  for (let tau = 1; tau <= maxLag; tau++) {
+    running += d[tau];
+    cmnd[tau] = running > 0 ? (d[tau] * tau) / running : 1;
+  }
+
+  let tau = -1;
+  const YIN_THRESHOLD = 0.15;
+  for (let t = minLag; t <= maxLag; t++) {
+    if (cmnd[t] < YIN_THRESHOLD) {
+      while (t + 1 <= maxLag && cmnd[t + 1] < cmnd[t]) t++;
+      tau = t;
+      break;
+    }
+  }
+  if (tau === -1) {
+    let best = Infinity, bestT = -1;
+    for (let t = minLag; t <= maxLag; t++) if (cmnd[t] < best) { best = cmnd[t]; bestT = t; }
+    if (bestT !== -1 && best < 0.35) tau = bestT;
+    else return null;
+  }
+
+  const y0 = cmnd[tau - 1], y1 = cmnd[tau];
+  const y2 = tau + 1 <= maxLag ? cmnd[tau + 1] : y1;
+  const denom = y0 - 2 * y1 + y2;
+  const shift = denom !== 0 ? (0.5 * (y0 - y2)) / denom : 0;
+  const refined = tau + (Number.isFinite(shift) && Math.abs(shift) <= 1 ? shift : 0);
+  const freq = sampleRate / refined;
+  return Number.isFinite(freq) && freq >= MIN_MIC_HZ && freq <= MAX_MIC_HZ ? freq : null;
+}
+
+async function startMic() {
+  if (micOn) return;
+  if (!navigator.mediaDevices?.getUserMedia) {
+    showToast("Microphone unavailable — needs HTTPS or localhost");
+    return;
+  }
+  let stream;
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({
+      audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false },
+    });
+  } catch (err) {
+    showToast(err?.name === "NotAllowedError" ? "Microphone access denied" : "Couldn't open the microphone");
+    return;
+  }
+
+  audioCtx ??= new (window.AudioContext || window.webkitAudioContext)();
+  if (audioCtx.state === "suspended") await audioCtx.resume();
+
+  const source = audioCtx.createMediaStreamSource(stream);
+  micAnalyser = audioCtx.createAnalyser();
+  micAnalyser.fftSize = 4096;
+  micAnalyser.smoothingTimeConstant = 0;
+  source.connect(micAnalyser); // analyser only — never wired to speakers
+  micBuf = new Float32Array(micAnalyser.fftSize);
+  micStream = stream;
+  pitchHistory = [];
+  lastDetect = 0;
+  micOn = true;
+
+  hzInput.readOnly = true;
+  hzFieldEl.classList.add("listening");
+  micBtn.setAttribute("aria-pressed", "true");
+  micBtn.title = "Stop listening";
+  micBtn.setAttribute("aria-label", "Stop listening");
+  subLine.textContent = "Listening… play a note";
+
+  const tick = () => {
+    if (!micOn) return;
+    micRaf = requestAnimationFrame(tick);
+    const now = performance.now();
+    if (now - lastDetect < 100) return; // ~10 Hz detection rate
+    lastDetect = now;
+    micAnalyser.getFloatTimeDomainData(micBuf);
+    const f = detectPitch(micBuf, audioCtx.sampleRate);
+    if (f) {
+      pitchHistory.push(f);
+      if (pitchHistory.length > 5) pitchHistory.shift();
+      const sorted = [...pitchHistory].sort((x, y) => x - y);
+      const median = sorted[sorted.length >> 1];
+      hzInput.value = trimNum(Math.round(median * 10) / 10);
+      render({ fromMic: true });
+    } else if (pitchHistory.length === 0) {
+      subLine.textContent = "Listening… play a note";
+    }
+  };
+  micRaf = requestAnimationFrame(tick);
+}
+
+function stopMic() {
+  if (!micOn && !micStream) return;
+  micOn = false;
+  if (micRaf) { cancelAnimationFrame(micRaf); micRaf = null; }
+  if (micStream) { micStream.getTracks().forEach((t) => t.stop()); micStream = null; }
+  micAnalyser = null;
+  micBuf = null;
+  pitchHistory = [];
+  hzInput.readOnly = false;
+  hzFieldEl.classList.remove("listening");
+  micBtn.setAttribute("aria-pressed", "false");
+  micBtn.title = "Listen via microphone";
+  micBtn.setAttribute("aria-label", "Listen via microphone");
+  render();
+}
+
+micBtn.addEventListener("click", () => (micOn ? stopMic() : startMic()));
+document.addEventListener("visibilitychange", () => { if (document.hidden && micOn) stopMic(); });
+window.addEventListener("pagehide", () => { if (micOn) stopMic(); });
+
+/* React to a pasted/opened share link */
+window.addEventListener("hashchange", () => {
+  const p = new URLSearchParams(location.hash.replace(/^#/, ""));
+  const hz = parseNumber(p.get("hz"));
+  if (Number.isFinite(hz) && hz > 0) hzInput.value = trimNum(Math.min(MAX_HZ, hz));
+  const a4 = parseNumber(p.get("a4"));
+  if (Number.isFinite(a4) && a4 >= 380 && a4 <= 480) { state.a4 = a4; a4Input.value = String(a4); }
+  const notation = p.get("not");
+  if (notation === "flat" && !state.preferFlats) setNotation(true);
+  else if (notation === "sharp" && state.preferFlats) setNotation(false);
+  else render();
+});
+
+/* ---------- 14 · Init ---------- */
+{
+  const savedTheme = store.get(KEYS.theme);
+  if (savedTheme === "light" || savedTheme === "dark") document.documentElement.dataset.theme = savedTheme;
+
+  const hp = new URLSearchParams(location.hash.replace(/^#/, ""));
+
+  const hzParam = parseNumber(hp.get("hz"));
+  if (Number.isFinite(hzParam) && hzParam > 0) hzInput.value = trimNum(Math.min(MAX_HZ, hzParam));
+
+  let a4 = parseNumber(hp.get("a4"));
+  if (!(Number.isFinite(a4) && a4 >= 380 && a4 <= 480)) a4 = parseNumber(store.get(KEYS.a4));
+  if (Number.isFinite(a4) && a4 >= 380 && a4 <= 480) { state.a4 = a4; a4Input.value = String(a4); }
+
+  let notation = hp.get("not");
+  if (notation !== "flat" && notation !== "sharp") notation = store.get(KEYS.notation);
+  if (notation === "flat") {
+    state.preferFlats = true;
+    segFlat.setAttribute("aria-pressed", "true");
+    segSharp.setAttribute("aria-pressed", "false");
+  }
+
+  syncThemeIcon();
+  render();
+}
+</script>
+</body>
+</html>
