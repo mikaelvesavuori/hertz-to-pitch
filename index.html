@@ -1066,16 +1066,19 @@ themeToggle.addEventListener("click", () => {
 
 /* ---------- 13 · Microphone tuner ----------
    YIN: cumulative mean normalized difference + parabolic interpolation.
-   Median-of-5 smoothing, ~10 Hz detection rate.                     */
+   Smoothing: EMA (α=0.3) with octave/subharmonic outlier rejection —
+   a reading ~2× or ~½× the running estimate is ignored unless three
+   consecutive frames agree. ~10 Hz detection rate.                  */
 let micOn = false;
 let micStream = null, micAnalyser = null, micBuf = null;
-let micRaf = null, lastDetect = 0, pitchHistory = [];
+let micRaf = null, lastDetect = 0;
+let ema = null, jumpFrames = 0, quietFrames = 0, frameErrors = 0, audioWarned = false;
 
 function detectPitch(buf, sampleRate) {
   let sumSq = 0;
   for (let i = 0; i < buf.length; i++) sumSq += buf[i] * buf[i];
   const rms = Math.sqrt(sumSq / buf.length);
-  if (rms < 0.008) return null; // silence
+  if (rms < 0.002) return null; // silence / noise floor (quiet rooms need headroom)
 
   const minLag = Math.max(2, Math.floor(sampleRate / MAX_MIC_HZ));
   const maxLag = Math.min(Math.floor(sampleRate / MIN_MIC_HZ), buf.length - 2);
@@ -1099,7 +1102,7 @@ function detectPitch(buf, sampleRate) {
   }
 
   let tau = -1;
-  const YIN_THRESHOLD = 0.15;
+  const YIN_THRESHOLD = 0.2;
   for (let t = minLag; t <= maxLag; t++) {
     if (cmnd[t] < YIN_THRESHOLD) {
       while (t + 1 <= maxLag && cmnd[t + 1] < cmnd[t]) t++;
@@ -1110,7 +1113,7 @@ function detectPitch(buf, sampleRate) {
   if (tau === -1) {
     let best = Infinity, bestT = -1;
     for (let t = minLag; t <= maxLag; t++) if (cmnd[t] < best) { best = cmnd[t]; bestT = t; }
-    if (bestT !== -1 && best < 0.35) tau = bestT;
+    if (bestT !== -1 && best < 0.42) tau = bestT;
     else return null;
   }
 
@@ -1140,16 +1143,27 @@ async function startMic() {
   }
 
   audioCtx ??= new (window.AudioContext || window.webkitAudioContext)();
-  if (audioCtx.state === "suspended") await audioCtx.resume();
+  if (audioCtx.state === "suspended") {
+    try { await audioCtx.resume(); } catch { /* fall through — some browsers start it running */ }
+  }
 
-  const source = audioCtx.createMediaStreamSource(stream);
-  micAnalyser = audioCtx.createAnalyser();
-  micAnalyser.fftSize = 4096;
-  micAnalyser.smoothingTimeConstant = 0;
-  source.connect(micAnalyser); // analyser only — never wired to speakers
-  micBuf = new Float32Array(micAnalyser.fftSize);
+  try {
+    const source = audioCtx.createMediaStreamSource(stream);
+    micAnalyser = audioCtx.createAnalyser();
+    micAnalyser.fftSize = 4096;
+    micAnalyser.smoothingTimeConstant = 0;
+    source.connect(micAnalyser); // analyser only — never wired to speakers
+    micBuf = new Float32Array(micAnalyser.fftSize);
+  } catch (err) {
+    stream.getTracks().forEach((t) => t.stop());
+    showToast("Couldn't start audio analysis");
+    return;
+  }
   micStream = stream;
-  pitchHistory = [];
+  ema = null;
+  jumpFrames = 0;
+  quietFrames = 0;
+  frameErrors = 0;
   lastDetect = 0;
   micOn = true;
 
@@ -1160,24 +1174,50 @@ async function startMic() {
   micBtn.setAttribute("aria-label", "Stop listening");
   subLine.textContent = "Listening… play a note";
 
+  const EMA_ALPHA = 0.35;
   const tick = () => {
     if (!micOn) return;
     micRaf = requestAnimationFrame(tick);
     const now = performance.now();
     if (now - lastDetect < 100) return; // ~10 Hz detection rate
     lastDetect = now;
-    micAnalyser.getFloatTimeDomainData(micBuf);
-    const f = detectPitch(micBuf, audioCtx.sampleRate);
-    if (f) {
-      pitchHistory.push(f);
-      if (pitchHistory.length > 5) pitchHistory.shift();
-      const sorted = [...pitchHistory].sort((x, y) => x - y);
-      const median = sorted[sorted.length >> 1];
-      hzInput.value = trimNum(Math.round(median * 10) / 10);
-      render({ fromMic: true });
-    } else if (pitchHistory.length === 0) {
-      subLine.textContent = "Listening… play a note";
+
+    let f = null;
+    try {
+      micAnalyser.getFloatTimeDomainData(micBuf);
+      f = detectPitch(micBuf, audioCtx.sampleRate);
+    } catch (err) {
+      frameErrors++;
+      if (frameErrors >= 5 && !audioWarned) {
+        audioWarned = true;
+        showToast("Audio analysis failed — this browser can't read mic data");
+      }
+      return;
     }
+
+    if (f) {
+      frameErrors = 0;
+      quietFrames = 0;
+      if (ema !== null) {
+        const ratio = f / ema;
+        if (ratio > 1.6 || ratio < 0.625) {
+          jumpFrames++;
+          if (jumpFrames < 2) return; // probable octave/subharmonic slip — wait for confirmation
+        } else {
+          jumpFrames = 0;
+        }
+      } else {
+        jumpFrames = 0;
+      }
+      ema = ema === null ? f : ema + EMA_ALPHA * (f - ema);
+      hzInput.value = trimNum(Math.round(ema * 10) / 10);
+      render({ fromMic: true });
+      return;
+    }
+
+    jumpFrames = 0;
+    quietFrames++;
+    if (quietFrames >= 20) subLine.textContent = "Listening… (too quiet? play closer to the mic)";
   };
   micRaf = requestAnimationFrame(tick);
 }
@@ -1189,7 +1229,9 @@ function stopMic() {
   if (micStream) { micStream.getTracks().forEach((t) => t.stop()); micStream = null; }
   micAnalyser = null;
   micBuf = null;
-  pitchHistory = [];
+  ema = null;
+  jumpFrames = 0;
+  quietFrames = 0;
   hzInput.readOnly = false;
   hzFieldEl.classList.remove("listening");
   micBtn.setAttribute("aria-pressed", "false");
