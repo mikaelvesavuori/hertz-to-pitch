@@ -1,0 +1,16 @@
+{
+  "name": "hertz-to-pitch",
+  "version": "0.1.0",
+  "description": "Hertz to Pitch — know the note behind any frequency: live note readout, cents meter, piano, microphone tuner, struck-note playback. Zero dependencies; one HTML file; deployed as a Cloudflare Worker with static assets.",
+  "type": "module",
+  "private": true,
+  "license": "UNLICENSED",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "build": "node build.mjs",
+    "smoke:dist": "npm run build && node scripts/smoke-dist.mjs",
+    "deploy": "npm run build && npx wrangler deploy"
+  }
+}

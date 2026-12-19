@@ -1,0 +1,18 @@
+# Cloudflare Worker config for hertz-to-pitch.
+# Wrangler requires this at the project root; the site itself lives in
+# index.html and is copied to dist/ on build (npm run build). The Worker is
+# assets-only — there is no Worker script, just static files served by
+# Cloudflare's edge with a custom domain certificate.
+name = "hertz"
+compatibility_date = "2026-12-01"
+workers_dev = true
+preview_urls = true
+
+# Serve at pitch.mikaelvesavuori.se (Cloudflare provisions the certificate on
+# deploy). Remove the route to serve on <name>.<account>.workers.dev only.
+routes = [
+  { pattern = "pitch.mikaelvesavuori.se", custom_domain = true }
+]
+
+[assets]
+directory = "./dist"
